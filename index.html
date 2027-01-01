@@ -1,215 +1,278 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Controle ESP32-C3 BLE</title>
-  <link rel="manifest" href="manifest.json" />
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body {
-      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; background: #0f172a; color: #f8fafc;
-    }
-    .card {
-      background: #1e293b; padding: 2rem; border-radius: 20px; width: 90%; max-width: 340px;
-      text-align: center; box-shadow: 0 20px 35px rgba(0,0,0,0.4);
-    }
-    h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-    p.desc { font-size: 0.92rem; color: #94a3b8; line-height: 1.45; margin: 0.75rem 0 1.5rem; }
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0f172a" />
+<title>Expositor giratório</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icon.svg" />
+<style>
+* { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+body {
+  margin: 0; min-height: 100vh; padding: 16px 0; display: flex;
+  align-items: center; justify-content: center;
+  background: #0f172a; color: #f8fafc;
+}
+[hidden] { display: none !important; }
+.card {
+  background: #1e293b; padding: 1.5rem; border-radius: 20px;
+  width: 92%; max-width: 360px; text-align: center;
+}
+h1 { font-size: 1.25rem; margin: 0 0 0.35rem; }
+p { color: #cbd5e1; line-height: 1.45; font-size: 0.95rem; }
+button {
+  border: none; border-radius: 12px; color: #fff; font-size: 1rem;
+  font-weight: 600; cursor: pointer; min-height: 48px; padding: 0.7rem;
+  background: #334155; touch-action: manipulation;
+}
+button:focus-visible, input:focus-visible { outline: 3px solid #f8fafc; outline-offset: 2px; }
+.largo { width: 100%; background: #2563eb; }
+.largo.desconectar { background: #475569; }
+.largo.instalar { background: #047857; }
+.status { font-size: 0.9rem; color: #cbd5e1; min-height: 1.3em; }
+.status.online { color: #38bdf8; font-weight: 600; }
 
-    /* Controle automático de visibilidade: Navegador vs App Instalado */
-    #appView { display: none; }
-    #installView { display: block; }
+/* Base giratoria */
+.base { width: 190px; height: 190px; margin: 1rem auto; display: block; }
 
-    @media all and (display-mode: standalone) {
-      #installView { display: none; }
-      #appView { display: block; }
-    }
-
-    /* Botões principais */
-    button.action-btn {
-      width: 100%; padding: 0.9rem; border: none; border-radius: 12px;
-      background: #2563eb; color: white; font-size: 1rem; font-weight: 600;
-      cursor: pointer; transition: background 0.2s;
-    }
-    button.action-btn:hover { background: #1d4ed8; }
-    button.action-btn.install { background: #059669; }
-    button.action-btn.install:hover { background: #047857; }
-    button.action-btn.disconnect { background: #dc2626; }
-
-    .hint-box {
-      margin-top: 1.25rem; padding: 0.85rem; border-radius: 12px;
-      background: #0f172a; border: 1px solid #334155;
-      font-size: 0.82rem; color: #cbd5e1; line-height: 1.4;
-    }
-
-    /* Estilos da tela do aplicativo (Interruptor + Status) */
-    .status { font-size: 0.9rem; color: #94a3b8; margin-bottom: 1.5rem; }
-    .status.online { color: #38bdf8; font-weight: 600; }
-
-    .switch-wrapper { margin: 1.5rem auto; }
-    .rocker {
-      width: 110px; height: 170px; margin: 0 auto; border-radius: 16px;
-      background: #0f172a; padding: 10px; border: 2px solid #334155;
-      cursor: pointer; transition: all 0.25s ease; display: flex; flex-direction: column;
-    }
-    .rocker.disabled { opacity: 0.4; pointer-events: none; }
-    .rocker-half {
-      flex: 1; display: flex; align-items: center; justify-content: center;
-      font-weight: 700; font-size: 0.95rem; border-radius: 10px; transition: all 0.2s;
-      color: #64748b;
-    }
-    .rocker.on { border-color: #38bdf8; box-shadow: 0 0 25px rgba(56, 189, 248, 0.35); }
-    .rocker.on .top { background: #0284c7; color: #ffffff; box-shadow: inset 0 2px 6px rgba(255,255,255,0.3); }
-    .rocker:not(.on) .bottom { background: #334155; color: #e2e8f0; }
-
-    .esp-reply { margin-top: 1rem; font-size: 0.85rem; color: #cbd5e1; min-height: 1.2em; }
-  </style>
+/* Painel */
+#painel { transition: opacity 0.2s; }
+#painel.desligado { opacity: 0.4; pointer-events: none; }
+.linha { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.linha button .simbolo { display: block; font-size: 1.5rem; line-height: 1.2; }
+.linha button { font-size: 0.85rem; padding: 0.6rem 0.2rem; }
+.linha button.ativo { background: #0284c7; box-shadow: 0 0 0 2px #7dd3fc; }
+#btnParar { background: #b91c1c; }
+.campo { margin: 1.25rem 0; text-align: left; }
+.campo label, .ledLinha { display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; }
+.campo output { color: #7dd3fc; }
+input[type=range] { width: 100%; height: 36px; margin: 0.25rem 0 0; accent-color: #38bdf8; }
+.ledLinha { margin-bottom: 1.25rem; }
+#btnLed { width: 64px; min-height: 36px; height: 36px; padding: 4px; border-radius: 18px; background: #475569; }
+#btnLed span { display: block; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+#btnLed[aria-checked=true] { background: #0284c7; }
+#btnLed[aria-checked=true] span { transform: translateX(28px); }
+</style>
 </head>
 <body>
 
-  <!-- TELA 1: Exibida apenas ao acessar o link/QR Code pelo navegador -->
-  <div id="installView" class="card">
-    <h1>Controle ESP32-C3 BLE</h1>
-    <p class="desc">
-      Instale o aplicativo no seu dispositivo para liberar o painel de controle Bluetooth.
-    </p>
+<!-- TELA 1: aparece ao abrir o link no navegador -->
+<div id="telaInstalar" class="card" hidden>
+  <h1>Expositor giratório</h1>
+  <p>Instale o aplicativo para controlar a base giratória por Bluetooth.</p>
+  <button id="btnInstalar" class="largo instalar" hidden>Instalar aplicativo</button>
+  <p id="dicaInstalar">
+    Se o botão não aparecer, toque em <strong>⋮</strong> no navegador e escolha
+    <strong>Instalar aplicativo</strong>. Se já instalou, abra pelo ícone no seu aparelho.
+  </p>
+</div>
 
-    <button id="installBtn" class="action-btn install" style="display: none;">
-      Instalar Aplicativo
-    </button>
+<!-- TELA 2: aparece dentro do aplicativo instalado -->
+<div id="telaApp" class="card" hidden>
+  <h1>Expositor giratório</h1>
+  <div id="status" class="status" role="status">Desconectado</div>
 
-    <div id="installHint" class="hint-box">
-      Se o botão de instalação não aparecer acima, toque no menu <strong>⋮</strong> do navegador e escolha <strong>Instalar aplicativo</strong> (ou abra o app <strong>ESP32 LED</strong> caso já esteja instalado).
+  <svg class="base" viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="96" fill="#0f172a" stroke="#475569" stroke-width="3" />
+    <g id="disco">
+      <circle cx="100" cy="100" r="82" fill="#334155" />
+      <circle cx="100" cy="26" r="4" fill="#7dd3fc" />
+      <g fill="#0f172a">
+        <rect x="72" y="62" width="10" height="20" rx="3" /><rect x="118" y="62" width="10" height="20" rx="3" />
+        <rect x="72" y="118" width="10" height="20" rx="3" /><rect x="118" y="118" width="10" height="20" rx="3" />
+      </g>
+      <rect x="76" y="48" width="48" height="104" rx="16" fill="#f97316" />
+      <path d="M83 84 Q100 74 117 84 L113 96 H87 Z" fill="#0f172a" />
+      <path d="M87 126 H113 L116 135 Q100 141 84 135 Z" fill="#0f172a" />
+      <rect x="95" y="48" width="10" height="27" fill="#fff7ed" />
+      <rect x="95" y="98" width="10" height="26" fill="#fff7ed" />
+    </g>
+  </svg>
+
+  <div id="painel" class="desligado" inert>
+    <div class="linha">
+      <button id="btnEsquerda"><span class="simbolo" aria-hidden="true">↺</span>Anti-horário</button>
+      <button id="btnParar"><span class="simbolo" aria-hidden="true">■</span>Parar</button>
+      <button id="btnDireita"><span class="simbolo" aria-hidden="true">↻</span>Horário</button>
+    </div>
+
+    <div class="campo">
+      <label for="velocidade">Velocidade <output id="textoVelocidade"></output></label>
+      <input id="velocidade" type="range" min="1" max="5" step="1" value="3" />
+    </div>
+
+    <div class="ledLinha">
+      <span id="nomeLed">LED azul</span>
+      <button id="btnLed" role="switch" aria-checked="false" aria-labelledby="nomeLed"><span></span></button>
     </div>
   </div>
 
-  <!-- TELA 2: Exibida apenas dentro do aplicativo instalado -->
-  <div id="appView" class="card">
-    <h1>ESP32-C3 Super Mini</h1>
-    <div id="status" class="status">Desconectado</div>
+  <button id="btnConectar" class="largo">Conectar via Bluetooth</button>
+</div>
 
-    <div class="switch-wrapper">
-      <div id="switchBtn" class="rocker disabled" role="button" aria-label="Interruptor LED">
-        <div class="rocker-half top">ON</div>
-        <div class="rocker-half bottom">OFF</div>
-      </div>
-    </div>
+<script>
+const $ = (id) => document.getElementById(id);
 
-    <button id="connectBtn" class="action-btn">Conectar via Bluetooth</button>
-    <div id="espReply" class="esp-reply"></div>
-  </div>
+// ---------- Qual tela mostrar ----------
+const instalado = window.matchMedia('(display-mode: standalone)').matches;
+$('telaInstalar').hidden = instalado;
+$('telaApp').hidden = !instalado;
 
-  <script>
-    // Garante a troca de tela mesmo em navegadores que não aplicam a media query imediatamente
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    document.getElementById('installView').style.display = isStandalone ? 'none' : 'block';
-    document.getElementById('appView').style.display     = isStandalone ? 'block' : 'none';
+let pedidoInstalacao = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  pedidoInstalacao = e;
+  $('btnInstalar').hidden = false;
+});
+$('btnInstalar').addEventListener('click', async () => {
+  if (!pedidoInstalacao) return;
+  pedidoInstalacao.prompt();
+  await pedidoInstalacao.userChoice;
+  pedidoInstalacao = null;
+  $('btnInstalar').hidden = true;
+});
+window.addEventListener('appinstalled', () => {
+  $('btnInstalar').hidden = true;
+  $('dicaInstalar').textContent = 'Aplicativo instalado! Abra pelo ícone no seu aparelho.';
+});
 
-    // Lógica do botão de instalação na Tela 1
-    let deferredPrompt;
-    const installBtn  = document.getElementById('installBtn');
-    const installHint = document.getElementById('installHint');
+// ---------- Bluetooth ----------
+const NOME_PLACA = 'ESP32-C3-LED';   // igual ao nome no codigo do ESP32
+const SERVICO = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const ENVIO   = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const RETORNO = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+// Segundos por volta em cada velocidade (4096 meios-passos x tempo do ESP32)
+const SEGUNDOS = [61, 41, 25, 16, 12];
 
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installBtn.style.display = 'block';
-    });
+let placa = null;
+let canalEnvio = null;
+let fila = Promise.resolve();
+let recebido = '';
+let estado = { movimento: 'P', velocidade: 3, led: false };
 
-    installBtn.addEventListener('click', async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        installBtn.style.display = 'none';
-        installHint.innerHTML = 'Aplicativo instalado! Abra o ícone <strong>ESP32 LED</strong> na tela inicial do seu aparelho.';
-      }
-      deferredPrompt = null;
-    });
+function mostrarStatus(texto, online) {
+  $('status').textContent = texto;
+  $('status').classList.toggle('online', !!online);
+}
 
-    window.addEventListener('appinstalled', () => {
-      installBtn.style.display = 'none';
-      installHint.innerHTML = 'Aplicativo instalado! Abra o ícone <strong>ESP32 LED</strong> na tela inicial do seu aparelho.';
-    });
-
-    // Lógica Bluetooth na Tela 2 (App Instalado)
-    const SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
-    const RX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
-    const TX_UUID      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-
-    let device, rxCharacteristic;
-    let ledLigado = false;
-
-    const connectBtn = document.getElementById('connectBtn');
-    const switchBtn  = document.getElementById('switchBtn');
-    const statusEl   = document.getElementById('status');
-    const replyEl    = document.getElementById('espReply');
-
-    connectBtn.addEventListener('click', async () => {
-      if (device && device.gatt.connected) {
-        device.gatt.disconnect();
-        return;
-      }
-
-      try {
-        statusEl.textContent = 'Procurando placa...';
-        device = await navigator.bluetooth.requestDevice({
-          filters: [{ name: 'ESP32-C3-LED' }],
-          optionalServices: [SERVICE_UUID]
-        });
-
-        device.addEventListener('gattserverdisconnected', aoDesconectar);
-
-        const server  = await device.gatt.connect();
-        const service = await server.getPrimaryService(SERVICE_UUID);
-        rxCharacteristic = await service.getCharacteristic(RX_UUID);
-
-        const txCharacteristic = await service.getCharacteristic(TX_UUID);
-        await txCharacteristic.startNotifications();
-        txCharacteristic.addEventListener('characteristicvaluechanged', (e) => {
-          const texto = new TextDecoder().decode(e.target.value).trim();
-          replyEl.textContent = `ESP32 respondeu: ${texto}`;
-        });
-
-        statusEl.textContent = 'Conectado a ESP32-C3-LED';
-        statusEl.classList.add('online');
-        switchBtn.classList.remove('disabled');
-        connectBtn.textContent = 'Desconectar';
-        connectBtn.classList.add('disconnect');
-      } catch (err) {
-        statusEl.textContent = 'Conexão cancelada ou falhou';
-        console.error(err);
-      }
-    });
-
-    switchBtn.addEventListener('click', async () => {
-      if (!rxCharacteristic) return;
-
-      ledLigado = !ledLigado;
-      const comando = ledLigado ? '1' : '0';
-
-      try {
-        const dados = new TextEncoder().encode(comando);
-        await rxCharacteristic.writeValue(dados);
-        switchBtn.classList.toggle('on', ledLigado);
-      } catch (err) {
-        replyEl.textContent = 'Erro ao enviar comando';
-        console.error(err);
-      }
-    });
-
-    function aoDesconectar() {
-      ledLigado = false;
-      switchBtn.classList.remove('on');
-      switchBtn.classList.add('disabled');
-      statusEl.textContent = 'Desconectado';
-      statusEl.classList.remove('online');
-      connectBtn.textContent = 'Conectar via Bluetooth';
-      connectBtn.classList.remove('disconnect');
-      replyEl.textContent = '';
+// Um comando por vez: o Bluetooth nao aceita dois envios ao mesmo tempo
+function enviar(comando) {
+  fila = fila.then(async () => {
+    if (!canalEnvio) return;
+    try {
+      await canalEnvio.writeValue(new TextEncoder().encode(comando));
+    } catch (erro) {
+      console.error(erro);
+      if (canalEnvio) mostrarStatus('Não consegui enviar. Tente de novo.');
     }
-  </script>
+  });
+  return fila;
+}
+
+// O ESP32 responde, por exemplo: ESTADO:D,3,1
+function aoReceber(evento) {
+  recebido += new TextDecoder().decode(evento.target.value);
+  const linhas = recebido.split('\n');
+  recebido = linhas.pop();
+  for (const linha of linhas) {
+    const m = linha.trim().match(/^ESTADO:([DEP]),([1-5]),([01])$/);
+    if (!m) continue;
+    estado = { movimento: m[1], velocidade: Number(m[2]), led: m[3] === '1' };
+    mostrarStatus('Conectado', true);
+    atualizarTela();
+  }
+}
+
+function aoDesconectar() {
+  canalEnvio = null;
+  recebido = '';
+  estado.movimento = 'P';
+  mostrarStatus('Desconectado');
+  atualizarTela();
+}
+
+$('btnConectar').addEventListener('click', async () => {
+  if (placa && placa.gatt.connected) { placa.gatt.disconnect(); return; }
+  if (!navigator.bluetooth) {
+    mostrarStatus('Este navegador não tem Bluetooth. Use o Chrome.');
+    return;
+  }
+  $('btnConectar').disabled = true;
+  try {
+    mostrarStatus('Procurando a placa...');
+    const escolhida = await navigator.bluetooth.requestDevice({
+      filters: [{ name: NOME_PLACA }], optionalServices: [SERVICO]
+    });
+    if (escolhida !== placa) {
+      placa = escolhida;
+      placa.addEventListener('gattserverdisconnected', aoDesconectar);
+    }
+    mostrarStatus('Conectando...');
+    const servidor = await placa.gatt.connect();
+    const servico = await servidor.getPrimaryService(SERVICO);
+    const retorno = await servico.getCharacteristic(RETORNO);
+    retorno.addEventListener('characteristicvaluechanged', aoReceber);
+    await retorno.startNotifications();
+    canalEnvio = await servico.getCharacteristic(ENVIO);
+    mostrarStatus('Conectado', true);
+    atualizarTela();
+    enviar('S');   // pergunta como o motor e o LED estao agora
+  } catch (erro) {
+    console.error(erro);
+    if (placa && placa.gatt.connected) placa.gatt.disconnect();
+    canalEnvio = null;
+    mostrarStatus(erro.name === 'NotFoundError'
+      ? 'Nenhuma placa escolhida' : 'Não conectou. Tente de novo.');
+    atualizarTela();
+  }
+  $('btnConectar').disabled = false;
+});
+
+// ---------- Botoes ----------
+$('btnEsquerda').addEventListener('click', () => enviar('E'));
+$('btnDireita').addEventListener('click', () => enviar('D'));
+$('btnParar').addEventListener('click', () => enviar('P'));
+$('btnLed').addEventListener('click', () => enviar(estado.led ? '0' : '1'));
+$('velocidade').addEventListener('input', mostrarVelocidade);
+$('velocidade').addEventListener('change', () => enviar('V' + $('velocidade').value));
+
+// ---------- Tela ----------
+function mostrarVelocidade() {
+  const texto = '1 volta em ' + SEGUNDOS[$('velocidade').value - 1] + ' s';
+  $('textoVelocidade').textContent = texto;
+  $('velocidade').setAttribute('aria-valuetext', texto);
+}
+
+function atualizarTela() {
+  const conectado = !!canalEnvio;
+  $('painel').classList.toggle('desligado', !conectado);
+  $('painel').inert = !conectado;
+  $('btnConectar').textContent = conectado ? 'Desconectar' : 'Conectar via Bluetooth';
+  $('btnConectar').classList.toggle('desconectar', conectado);
+  $('btnEsquerda').classList.toggle('ativo', estado.movimento === 'E');
+  $('btnDireita').classList.toggle('ativo', estado.movimento === 'D');
+  $('btnEsquerda').setAttribute('aria-pressed', estado.movimento === 'E');
+  $('btnDireita').setAttribute('aria-pressed', estado.movimento === 'D');
+  $('btnLed').setAttribute('aria-checked', estado.led);
+  $('velocidade').value = estado.velocidade;
+  mostrarVelocidade();
+}
+
+// O desenho gira no mesmo sentido e na mesma velocidade do motor
+let angulo = 0, antes = performance.now();
+function desenhar(agora) {
+  const passou = (agora - antes) / 1000;
+  antes = agora;
+  if (estado.movimento !== 'P') {
+    const lado = estado.movimento === 'D' ? 1 : -1;
+    angulo = (angulo + lado * passou * 360 / SEGUNDOS[estado.velocidade - 1]) % 360;
+    $('disco').setAttribute('transform', 'rotate(' + angulo + ' 100 100)');
+  }
+  requestAnimationFrame(desenhar);
+}
+requestAnimationFrame(desenhar);
+atualizarTela();
+</script>
 </body>
 </html>
