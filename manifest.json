@@ -1,6 +1,6 @@
 {
-  "name": "Controle ESP32-C3 BLE",
-  "short_name": "ESP32 LED",
+  "name": "Expositor giratório",
+  "short_name": "Expositor",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
