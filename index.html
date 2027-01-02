@@ -33,6 +33,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid #f8fafc; outline-
 .status { font-size: 0.9rem; color: #cbd5e1; min-height: 1.3em; }
 .status.online { color: #38bdf8; font-weight: 600; }
 
+.pilha { font-size: 0.85rem; color: #cbd5e1; }
+.pilha.fraca { color: #fca5a5; font-weight: 600; }
+
 /* Base giratoria */
 .base { width: 190px; height: 190px; margin: 1rem auto; display: block; }
 
@@ -49,6 +52,18 @@ button:focus-visible, input:focus-visible { outline: 3px solid #f8fafc; outline-
 .campo output { color: #7dd3fc; }
 input[type=range] { width: 100%; height: 36px; margin: 0.25rem 0 0; accent-color: #38bdf8; }
 .ledLinha { margin-bottom: 1.25rem; }
+.cores { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 1rem; }
+.cores button, .cores label {
+  min-height: 38px; height: 38px; padding: 0; border-radius: 10px; border: 2px solid #64748b; cursor: pointer;
+}
+.cores .ativo { border-color: #fff; box-shadow: 0 0 0 2px #38bdf8; }
+.cores label {
+  position: relative; overflow: hidden;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+.cores label:focus-within { outline: 3px solid #f8fafc; outline-offset: 2px; }
+.cores input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.largo.dormir { background: #334155; margin-bottom: 0.6rem; }
 #btnLed { width: 64px; min-height: 36px; height: 36px; padding: 4px; border-radius: 18px; background: #475569; }
 #btnLed span { display: block; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
 #btnLed[aria-checked=true] { background: #0284c7; }
@@ -72,9 +87,10 @@ input[type=range] { width: 100%; height: 36px; margin: 0.25rem 0 0; accent-color
 <div id="telaApp" class="card" hidden>
   <h1>Expositor giratório</h1>
   <div id="status" class="status" role="status">Desconectado</div>
+  <div id="pilha" class="pilha" hidden></div>
 
   <svg class="base" viewBox="0 0 200 200" aria-hidden="true">
-    <circle cx="100" cy="100" r="96" fill="#0f172a" stroke="#475569" stroke-width="3" />
+    <circle id="anel" cx="100" cy="100" r="93" fill="#0f172a" stroke="#475569" stroke-width="6" />
     <g id="disco">
       <circle cx="100" cy="100" r="82" fill="#334155" />
       <circle cx="100" cy="26" r="4" fill="#7dd3fc" />
@@ -103,9 +119,20 @@ input[type=range] { width: 100%; height: 36px; margin: 0.25rem 0 0; accent-color
     </div>
 
     <div class="ledLinha">
-      <span id="nomeLed">LED azul</span>
+      <span id="nomeLed">Iluminação</span>
       <button id="btnLed" role="switch" aria-checked="false" aria-labelledby="nomeLed"><span></span></button>
     </div>
+
+    <div class="cores" id="cores">
+      <label title="Escolher outra cor"><input id="corLivre" type="color" value="#ff8800" aria-label="Escolher outra cor" /></label>
+    </div>
+
+    <div class="campo">
+      <label for="brilho">Brilho <output id="textoBrilho"></output></label>
+      <input id="brilho" type="range" min="5" max="100" step="5" value="50" />
+    </div>
+
+    <button id="btnDormir" class="largo dormir">Dormir</button>
   </div>
 
   <button id="btnConectar" class="largo">Conectar via Bluetooth</button>
@@ -142,14 +169,16 @@ const NOME_PLACA = 'ESP32-C3-LED';   // igual ao nome no codigo do ESP32
 const SERVICO = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const ENVIO   = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const RETORNO = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-// Segundos por volta em cada velocidade (4096 meios-passos x tempo do ESP32)
+// Segundos por volta em cada velocidade (2048 passos x tempo do ESP32)
 const SEGUNDOS = [61, 41, 25, 16, 12];
 
 let placa = null;
 let canalEnvio = null;
 let fila = Promise.resolve();
 let recebido = '';
-let estado = { movimento: 'P', velocidade: 3, led: false };
+let dormindo = false;
+let pilhaFraca = false;
+let estado = { movimento: 'P', velocidade: 3, luz: false, cor: '#FF8800', brilho: 50 };
 
 function mostrarStatus(texto, online) {
   $('status').textContent = texto;
@@ -161,7 +190,7 @@ function enviar(comando) {
   fila = fila.then(async () => {
     if (!canalEnvio) return;
     try {
-      await canalEnvio.writeValue(new TextEncoder().encode(comando));
+      await canalEnvio.writeValue(new TextEncoder().encode(comando + '\n'));
     } catch (erro) {
       console.error(erro);
       if (canalEnvio) mostrarStatus('Não consegui enviar. Tente de novo.');
@@ -170,26 +199,56 @@ function enviar(comando) {
   return fila;
 }
 
-// O ESP32 responde, por exemplo: ESTADO:D,3,1
+// O ESP32 responde, por exemplo: ESTADO:D,3,1,FF8800,50
 function aoReceber(evento) {
   recebido += new TextDecoder().decode(evento.target.value);
   const linhas = recebido.split('\n');
   recebido = linhas.pop();
   for (const linha of linhas) {
-    const m = linha.trim().match(/^ESTADO:([DEP]),([1-5]),([01])$/);
+    if (linha.trim() === 'DORMINDO') { dormindo = true; continue; }
+    if (linha.trim() === 'PILHAFRACA') { pilhaFraca = true; continue; }
+    const p = linha.trim().match(/^PILHA:(\d+)$/);
+    if (p) { mostrarPilha(Number(p[1])); continue; }
+    const m = linha.trim().match(/^ESTADO:([DEP]),([1-5]),([01]),([0-9A-F]{6}),(\d+)$/);
     if (!m) continue;
-    estado = { movimento: m[1], velocidade: Number(m[2]), led: m[3] === '1' };
+    estado = { movimento: m[1], velocidade: Number(m[2]), luz: m[3] === '1',
+               cor: '#' + m[4], brilho: Number(m[5]) };
     mostrarStatus('Conectado', true);
     atualizarTela();
   }
+}
+
+// Tensao das 3 pilhas em serie. So aparece se o divisor estiver montado
+function mostrarPilha(mV) {
+  const fraca = mV < 3300;
+  $('pilha').textContent = 'Pilhas: ' + (mV / 1000).toFixed(1).replace('.', ',') + ' V' + (fraca ? ' (acabando)' : '');
+  $('pilha').classList.toggle('fraca', fraca);
+  $('pilha').hidden = false;
 }
 
 function aoDesconectar() {
   canalEnvio = null;
   recebido = '';
   estado.movimento = 'P';
-  mostrarStatus('Desconectado');
+  estado.luz = false;
+  $('pilha').hidden = true;
+  if (pilhaFraca) mostrarStatus('Pilhas fracas. Troque ou recarregue.');
+  else if (dormindo) mostrarStatus('Dormindo. Toque em Conectar para acordar.');
+  else mostrarStatus('Desconectado');
   atualizarTela();
+}
+
+// Dormindo, a placa so aparece a cada 15 segundos. Por isso insiste por 40
+async function conectarPlaca() {
+  const limite = Date.now() + 40000;
+  while (true) {
+    try {
+      return await placa.gatt.connect();
+    } catch (erro) {
+      if (Date.now() > limite) throw erro;
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+  }
 }
 
 $('btnConectar').addEventListener('click', async () => {
@@ -200,27 +259,32 @@ $('btnConectar').addEventListener('click', async () => {
   }
   $('btnConectar').disabled = true;
   try {
+    // Se ja escolheu a placa antes, tenta direto, sem abrir a lista
+    if (!placa) {
     mostrarStatus('Procurando a placa...');
     const escolhida = await navigator.bluetooth.requestDevice({
       filters: [{ name: NOME_PLACA }], optionalServices: [SERVICO]
     });
-    if (escolhida !== placa) {
-      placa = escolhida;
-      placa.addEventListener('gattserverdisconnected', aoDesconectar);
+    placa = escolhida;
+    placa.addEventListener('gattserverdisconnected', aoDesconectar);
     }
-    mostrarStatus('Conectando...');
-    const servidor = await placa.gatt.connect();
+    mostrarStatus(dormindo ? 'Acordando a placa... pode levar uns 20 s' : 'Conectando...');
+    const servidor = await conectarPlaca();
     const servico = await servidor.getPrimaryService(SERVICO);
     const retorno = await servico.getCharacteristic(RETORNO);
     retorno.addEventListener('characteristicvaluechanged', aoReceber);
     await retorno.startNotifications();
     canalEnvio = await servico.getCharacteristic(ENVIO);
+    dormindo = false;
+    pilhaFraca = false;
     mostrarStatus('Conectado', true);
     atualizarTela();
     enviar('S');   // pergunta como o motor e o LED estao agora
   } catch (erro) {
     console.error(erro);
     if (placa && placa.gatt.connected) placa.gatt.disconnect();
+    if (placa) placa.removeEventListener('gattserverdisconnected', aoDesconectar);
+    placa = null;   // na proxima vez, abre a lista de novo
     canalEnvio = null;
     mostrarStatus(erro.name === 'NotFoundError'
       ? 'Nenhuma placa escolhida' : 'Não conectou. Tente de novo.');
@@ -233,7 +297,29 @@ $('btnConectar').addEventListener('click', async () => {
 $('btnEsquerda').addEventListener('click', () => enviar('E'));
 $('btnDireita').addEventListener('click', () => enviar('D'));
 $('btnParar').addEventListener('click', () => enviar('P'));
-$('btnLed').addEventListener('click', () => enviar(estado.led ? '0' : '1'));
+$('btnLed').addEventListener('click', () => enviar(estado.luz ? 'L0' : 'L1'));
+$('btnDormir').addEventListener('click', () => enviar('Z'));
+$('brilho').addEventListener('input', mostrarBrilho);
+$('brilho').addEventListener('change', () => enviar('B' + $('brilho').value));
+$('corLivre').addEventListener('change', () => escolherCor($('corLivre').value));
+
+const CORES = [['Branco', '#FFFFFF'], ['Laranja', '#FF5A00'], ['Vermelho', '#FF0000'],
+               ['Verde', '#00FF00'], ['Azul', '#0000FF'], ['Roxo', '#A000FF']];
+CORES.forEach(([nome, cor], i) => {
+  const b = document.createElement('button');
+  b.style.background = cor;
+  b.dataset.cor = cor;
+  b.title = nome;
+  b.setAttribute('aria-label', nome);
+  b.addEventListener('click', () => escolherCor(cor));
+  $('cores').insertBefore(b, $('cores').lastElementChild);
+});
+
+// Escolher uma cor ja acende a luz
+function escolherCor(cor) {
+  enviar('C' + cor.slice(1).toUpperCase());
+  if (!estado.luz) enviar('L1');
+}
 $('velocidade').addEventListener('input', mostrarVelocidade);
 $('velocidade').addEventListener('change', () => enviar('V' + $('velocidade').value));
 
@@ -242,6 +328,10 @@ function mostrarVelocidade() {
   const texto = '1 volta em ' + SEGUNDOS[$('velocidade').value - 1] + ' s';
   $('textoVelocidade').textContent = texto;
   $('velocidade').setAttribute('aria-valuetext', texto);
+}
+
+function mostrarBrilho() {
+  $('textoBrilho').textContent = $('brilho').value + '%';
 }
 
 function atualizarTela() {
@@ -254,7 +344,19 @@ function atualizarTela() {
   $('btnDireita').classList.toggle('ativo', estado.movimento === 'D');
   $('btnEsquerda').setAttribute('aria-pressed', estado.movimento === 'E');
   $('btnDireita').setAttribute('aria-pressed', estado.movimento === 'D');
-  $('btnLed').setAttribute('aria-checked', estado.led);
+  $('btnLed').setAttribute('aria-checked', estado.luz);
+  let corPronta = false;
+  document.querySelectorAll('#cores button').forEach((b) => {
+    const igual = b.dataset.cor === estado.cor;
+    b.classList.toggle('ativo', igual);
+    b.setAttribute('aria-pressed', igual);
+    corPronta = corPronta || igual;
+  });
+  $('corLivre').parentElement.classList.toggle('ativo', !corPronta);
+  $('corLivre').value = estado.cor.toLowerCase();
+  $('brilho').value = estado.brilho;
+  mostrarBrilho();
+  $('anel').setAttribute('stroke', estado.luz ? estado.cor : '#475569');
   $('velocidade').value = estado.velocidade;
   mostrarVelocidade();
 }
